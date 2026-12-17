@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TDC Attendance</title>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--ink:#14213d;--mut:#5b6678;--line:#dde3ee;--pri:#1d4ed8;--ok:#15803d;--warn:#b45309;--bad:#b91c1c}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1420;--card:#172033;--ink:#e8edf7;--mut:#9aa7bd;--line:#2a3550;--pri:#5b8def;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;display:flex;justify-content:center;padding:16px}
+.wrap{width:100%;max-width:420px}
+h1{font-size:20px;margin:8px 0 2px}
+.sub{color:var(--mut);font-size:13px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}
+input{width:100%;padding:13px;font-size:17px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--ink)}
+.row{display:flex;gap:10px;margin-top:14px}
+button{flex:1;padding:16px;font-size:17px;font-weight:600;border:0;border-radius:12px;color:#fff;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+#bIn{background:var(--ok)}#bOut{background:var(--pri)}
+.ot{background:#b45309;font-size:15px}
+.loc{font-size:14px;line-height:1.5}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600;border:1px solid currentColor}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.link{background:none;color:var(--pri);padding:6px 0;font-size:13px;font-weight:500;flex:none}
+.msg{font-size:15px;line-height:1.45}
+.note{font-size:11.5px;color:var(--mut);line-height:1.5}
+#clock{font-variant-numeric:tabular-nums;font-size:28px;font-weight:700}
+.dev{color:#facc15;font-size:13px;font-weight:600;margin:-8px 0 14px}
+.credit{margin:6px 0 18px;max-width:230px;background:#141c28;border:1px solid #2a3550;border-radius:12px;padding:10px 14px;text-align:left;font-family:Georgia,'Times New Roman',serif;font-size:12.5px;line-height:1.55;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+.credit .r{color:#facc15}.credit .n{color:#e8edf7;font-weight:700}.credit .g{color:#9aa7bd}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>TDC Attendance</h1>
+  <div class="sub">Travelbee Development Corporation</div>
+  <div class="dev">Developed by: Harvey Villarica</div>
+
+  <div class="card"><div id="clock">--:--:--</div><div class="sub" id="date" style="margin:0"></div></div>
+
+  <div class="card">
+    <label for="emp">Employee ID</label>
+    <input id="emp" autocomplete="username" inputmode="text" autocapitalize="characters">
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8">
+  </div>
+
+  <div class="card">
+    <div class="loc" id="loc">Location not checked yet.</div>
+    <button class="link" id="bLoc" type="button">Refresh location</button>
+  </div>
+
+  <div class="row" style="margin-top:0">
+    <button id="bIn" disabled>TIME IN</button>
+    <button id="bOut" disabled>TIME OUT</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button id="bOtIn" class="ot" disabled>OVERTIME IN</button>
+    <button id="bOtOut" class="ot" disabled>OVERTIME OUT</button>
+  </div>
+
+  <div class="card" id="res" style="margin-top:12px;display:none"><div class="msg" id="resMsg"></div></div>
+
+  <p class="note">By punching, you consent to TDC recording your phone's location, accuracy and device ID at the moment of each punch, for attendance verification only. Location is not tracked at any other time. Data is processed under the Data Privacy Act of 2012. Questions: contact Workforce.</p>
+  <div class="credit">
+    <div class="r">DASHBOARD CREATED &amp;</div>
+    <div class="g">DEPLOY December 8, 2026</div>
+    <div class="g">Time 10:00 Hrs</div>
+    <div class="r">Copyright HOV2026</div>
+  </div>
+</div>
+
+<script>
+// ===== CONFIG: paste your deployed Apps Script web app URL (ends with /exec) =====
+var API_URL = 'https://script.google.com/macros/s/AKfycbxK12jcfGBvVc5W1F8d_jsBj-TivfAbqiU4tmkRMGsRcYHa9Q9-w_vBJBFv7P-djxuRFg/exec';
+// ================================================================================
+
+var $ = function (id) { return document.getElementById(id); };
+var state = { pos: null, sites: [], busy: false };
+
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+var deviceId = lsGet('tdc_dev');
+if (!deviceId) {
+  deviceId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2);
+  lsSet('tdc_dev', deviceId);
+}
+$('emp').value = lsGet('tdc_emp') || '';
+
+function tick() {
+  var d = new Date();
+  $('clock').textContent = d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Manila' });
+  $('date').textContent = d.toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+}
+setInterval(tick, 1000); tick();
+
+function haversine(a, b, c, d) {
+  var R = 6371000, r = Math.PI / 180, dLa = (c - a) * r, dLo = (d - b) * r;
+  var x = Math.sin(dLa / 2) * Math.sin(dLa / 2) + Math.cos(a * r) * Math.cos(c * r) * Math.sin(dLo / 2) * Math.sin(dLo / 2);
+  return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+}
+
+function api(method, body, query) {
+  var url = API_URL + (query || '');
+  var opt = method === 'POST'
+    ? { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) }
+    : {};
+  return fetch(url, opt).then(function (r) { return r.json(); });
+}
+
+function render() {
+  var el = $('loc'), p = state.pos;
+  if (!p) { el.textContent = 'Location not available.'; update(); return; }
+  var html = 'Accuracy: <b>' + Math.round(p.acc) + ' m</b>';
+  if (state.sites.length) {
+    var best = null;
+    state.sites.forEach(function (s) {
+      var d = haversine(p.lat, p.lng, s.lat, s.lng);
+      if (!best || d < best.d) best = { d: d, s: s };
+    });
+    var inside = best.d <= best.s.radius;
+    html += '<br>Nearest: <b>' + best.s.site + '</b> (' + Math.round(best.d) + ' m) ' +
+      '<span class="pill ' + (inside ? 'ok' : 'warn') + '">' + (inside ? 'INSIDE AREA' : 'OUTSIDE AREA') + '</span>';
+  }
+  if (p.acc > 50) html += '<br><span class="warn">GPS is weak. Move to open space.</span>';
+  el.innerHTML = html;
+  update();
+}
+
+function update() {
+  var ready = !!state.pos && !state.busy;
+  ['bIn','bOut','bOtIn','bOtOut'].forEach(function (b) { $(b).disabled = !ready; });
+}
+
+function getLoc() {
+  $('loc').textContent = 'Getting your location...';
+  state.pos = null; update();
+  if (!navigator.geolocation) { $('loc').innerHTML = '<span class="bad">This browser has no location support.</span>'; return; }
+  navigator.geolocation.getCurrentPosition(function (g) {
+    state.pos = { lat: g.coords.latitude, lng: g.coords.longitude, acc: g.coords.accuracy };
+    render();
+  }, function (err) {
+    var m = err.code === 1 ? 'Location permission denied. Allow location for this page in your browser settings, then tap Refresh.' : 'Could not get location. Turn on GPS and tap Refresh.';
+    $('loc').innerHTML = '<span class="bad">' + m + '</span>'; update();
+  }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+}
+
+function punch(type) {
+  var emp = $('emp').value.trim(), pin = $('pin').value.trim();
+  if (!emp || !pin) { show(false, 'Enter your Employee ID and PIN.'); return; }
+  if (!state.pos) { show(false, 'Location not ready.'); return; }
+  state.busy = true; update();
+  $('resMsg').textContent = 'Submitting...'; $('res').style.display = 'block';
+  api('POST', { empId: emp, pin: pin, type: type, lat: state.pos.lat, lng: state.pos.lng, acc: state.pos.acc, deviceId: deviceId, ua: navigator.userAgent })
+    .then(function (r) {
+      if (r.ok) {
+        lsSet('tdc_emp', emp); $('pin').value = '';
+        var cls = r.status === 'INSIDE' ? 'ok' : 'warn';
+        show(true, '<span class="' + cls + '"><b>' + ({IN:'TIME IN',OUT:'TIME OUT',OT_IN:'OVERTIME IN',OT_OUT:'OVERTIME OUT'}[r.type] || r.type) + ' recorded</b></span><br>' + r.name + '<br>' + r.site + ' &middot; ' + r.distance + ' m<br>' + r.time +
+          (r.status === 'INSIDE' ? '' : '<br><span class="warn">' + r.msg + '</span>'), true);
+      } else { show(false, r.msg || 'Failed.'); }
+    })
+    .catch(function () { show(false, 'No connection. Your punch was NOT recorded. Try again.'); })
+    .then(function () { state.busy = false; update(); });
+}
+
+function show(ok, msg, raw) {
+  $('res').style.display = 'block';
+  if (raw) $('resMsg').innerHTML = msg; else { $('resMsg').textContent = msg; $('resMsg').className = 'msg ' + (ok ? 'ok' : 'bad'); }
+  if (raw) $('resMsg').className = 'msg';
+}
+
+$('bLoc').onclick = getLoc;
+$('bIn').onclick = function () { punch('IN'); };
+$('bOut').onclick = function () { punch('OUT'); };
+$('bOtIn').onclick = function () { punch('OT_IN'); };
+$('bOtOut').onclick = function () { punch('OT_OUT'); };
+
+if (API_URL.indexOf('PASTE_') === 0) {
+  show(false, 'Setup incomplete: API_URL not set in index.html.');
+} else {
+  api('GET', null, '?action=sites').then(function (r) { state.sites = r.sites || []; render(); }).catch(function () {});
+}
+getLoc();
+</script>
+</body>
+</html>
